@@ -70,7 +70,9 @@ function load_config(path::AbstractString)
     end
     cfg["wgd_nodes"] = wgd
 
-    q = Float64.(cfg["q"])
+    # Use a concrete Vector{Float64} (an empty TOML `q = []` parses to Any[],
+    # which would otherwise make the params type ConstantDLWGD{Any,...}).
+    q = Vector{Float64}(cfg["q"])
     length(q) == length(wgd) || error(
         "Length mismatch: q has $(length(q)) value(s) but there " *
         "are $(length(wgd)) wgd_nodes")
@@ -137,12 +139,14 @@ end
     ccd ~ model((λ=λ, μ=μ, η=η, q=q))
 end
 
-# Special-case: no WGD nodes at all.
+# Special-case: no WGD nodes at all. The empty `q` must carry the same element
+# type as λ (Whale's `updated` derives the numeric type from `eltype(q)`, so a
+# plain Float64[] would break ForwardDiff's Dual numbers during sampling).
 @model function constantrates_nowgd(model, ccd)
     λ ~ Exponential()
     μ ~ Exponential()
     η ~ Beta(3, 1)
-    ccd ~ model((λ=λ, μ=μ, η=η, q=Float64[]))
+    ccd ~ model((λ=λ, μ=μ, η=η, q=eltype(λ)[]))
 end
 
 # Branch-specific duplication/loss rates under an uncorrelated relaxed clock.
@@ -168,7 +172,8 @@ end
     τ  ~ Exponential(0.1)
     λ  ~ MvNormal(fill(λ̄, n - 1), τ)
     μ  ~ MvNormal(fill(μ̄, n - 1), τ)
-    ccd ~ model((λ=λ, μ=μ, η=η, q=Float64[]))
+    # Empty q must share λ's element type (see constantrates_nowgd note).
+    ccd ~ model((λ=λ, μ=μ, η=η, q=eltype(λ)[]))
 end
 
 function run_inference(model, ccd, nwgd, n, modeltype, n_samples)
