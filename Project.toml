@@ -21,4 +21,6 @@ ThreadTools = "dbf13d8f-d36e-4350-8970-f3a99faba1a8"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [compat]
+NewickTree = "0.3.1"
 Turing = "0.37.0"
+julia = "1.10"

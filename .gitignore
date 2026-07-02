@@ -81,5 +81,8 @@ tags
 # Persistent undo
 [._]*.un~
 
+# test output
+whale_out*
+
 # End of https://www.toptal.com/developers/gitignore/api/julia,vim
 
