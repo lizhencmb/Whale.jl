@@ -1,7 +1,7 @@
 ---
 title: "Gene-tree reconciliation and WGD inference with Whale.jl"
 subtitle: "A config-file wrapper (`run_whale.jl`) and a worked example"
-author: "Your Name"        # <-- edit me
+author: "Zhen Li"        # <-- edit me
 date: last-modified
 format:
   html:
