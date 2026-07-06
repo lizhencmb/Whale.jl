@@ -1,0 +1,212 @@
+---
+title: "Gene-tree reconciliation and WGD inference with Whale.jl"
+subtitle: "A config-file wrapper (`run_whale.jl`) and a worked example"
+author: "Your Name"        # <-- edit me
+date: last-modified
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-copy: true
+    code-overflow: wrap
+    theme: cosmo
+---
+
+::: {.callout-note}
+## About this page
+This is a personal walkthrough of a small convenience wrapper I built on top of
+**Whale.jl**, a Julia package for Bayesian gene-tree reconciliation and
+whole-genome-duplication (WGD) inference. Whale.jl is the work of
+**Arthur Zwaenepoel** and is licensed under **LGPL-2.1**:
+
+- Source: <https://github.com/arzwa/Whale.jl>
+- Official documentation: <https://arzwa.github.io/Whale.jl>
+
+The wrapper (`run_whale.jl`) does **not** modify Whale — it just wires the
+public API together behind a single [TOML](https://toml.io) config file so an
+analysis can be run without writing Julia. For anything beyond the "fit and
+summarise" path (reconciled-tree sampling, gene-pair tables, posterior
+predictive checks), use Whale's own API as documented in the official docs.
+:::
+
+## What Whale does, in one paragraph
+
+Whale takes a **species tree** and, for each gene family, a distribution over
+gene trees summarised as a *conditional clade distribution* (a `.ale` file
+produced by [ALE](https://github.com/ssolo/ALE)). Under a
+duplication–loss(–WGD) model it computes the marginal likelihood of the family
+by integrating over all reconciliations, and Turing's NUTS sampler gives a
+posterior over the duplication rate `λ`, loss rate `μ`, root geometric
+parameter `η`, and — if you hypothesise any WGDs — a retention rate `q` for
+each. A WGD is added at the last common ancestor (LCA) of two chosen tips.
+
+## Setup
+
+Clone the (forked) repository and instantiate the pinned environment once:
+
+```bash
+git clone https://github.com/lizhencmb/Whale.jl.git
+cd Whale.jl
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+This resolves the environment (Whale, NewickTree, Turing, …). The first run
+also precompiles everything, which takes a few minutes; later runs are fast.
+
+## The config file
+
+`run_whale.jl` is driven by a TOML file:
+
+| field          | meaning                                                        |
+|:---------------|:---------------------------------------------------------------|
+| `species_tree` | path to a Newick species tree                                  |
+| `ale_dir`      | a directory of `.ale` files, or a single `.ale` file           |
+| `model`        | `"constant"` or `"branch"` (optional, default `"constant"`)    |
+| `wgd_nodes`    | list of `[leaf1, leaf2]` pairs; each WGD is placed at their LCA |
+| `lambda`       | initial duplication rate (seeds the reference model)           |
+| `mu`           | initial loss rate                                              |
+| `q`            | initial retention rates, one per WGD node                      |
+| `n_samples`    | number of NUTS posterior samples                               |
+| `output_dir`   | where results are written                                      |
+
+`model` selects the rates model:
+
+- **`"constant"`** — one duplication and one loss rate for the whole tree
+  (`Exponential` priors on `λ`, `μ`).
+- **`"branch"`** — branch-specific log-scale rates under an uncorrelated
+  relaxed clock (`MvNormal` priors sharing a mean and variance).
+
+Both put an independent `Beta(1,1)` prior on each WGD retention rate `q`.
+
+## A worked example
+
+The repository ships example data in `example/example-1/`: a nine-taxon land
+plant species tree and 12 gene families. We hypothesise two WGDs — one in the
+*Physcomitrella patens* (`PPAT`) lineage and one at the origin of the
+angiosperms (the LCA of *Arabidopsis*, `ATHA`, and *Amborella*, `ATRI`).
+
+Save this as `example_config.toml` (it is already in the repo):
+
+```toml
+species_tree = "example/example-1/tree.nw"
+ale_dir      = "example/example-1/ale"
+model        = "constant"
+wgd_nodes    = [["PPAT", "PPAT"], ["ATHA", "ATRI"]]
+lambda       = 0.1
+mu           = 0.2
+q            = [0.2, 0.1]
+n_samples    = 50
+output_dir   = "whale_out"
+```
+
+Run it:
+
+```bash
+julia --project=. run_whale.jl example_config.toml
+```
+
+```
+Building 'constant' model from example_config.toml ...
+  12 gene family/families loaded, 2 WGD node(s).
+Sampling 50 NUTS iteration(s) ...
+Done. Posterior summaries written to .../whale_out/
+```
+
+### Reading the output
+
+`whale_out/` now contains four files:
+
+| file            | contents                                            |
+|:----------------|:----------------------------------------------------|
+| `posterior.csv` | every posterior draw (one row per sample)           |
+| `summary.csv`   | per-parameter mean, std, MCSE, ESS and R̂           |
+| `quantiles.csv` | 2.5 / 25 / 50 / 75 / 97.5 % posterior quantiles     |
+| `summary.txt`   | a readable header plus the full chain summary       |
+
+For this run the posterior summary looks like:
+
+| parameter          | mean  | 95% credible interval |
+|:-------------------|:------|:----------------------|
+| `λ` (duplication)  | 0.13  | 0.10 – 0.18           |
+| `μ` (loss)         | 0.16  | 0.12 – 0.20           |
+| `η` (root)         | 0.79  | 0.62 – 0.94           |
+| `q[1]` (PPAT WGD)  | 0.37  | 0.11 – 0.78           |
+| `q[2]` (angio WGD) | 0.05  | 0.00 – 0.20           |
+
+The interesting part is the two retention rates. `q[1]` for the *P. patens* WGD
+sits around 0.37 with the bulk of its posterior well away from zero, i.e. the
+data carry some signal for retained duplicates there. `q[2]` for the angiosperm
+WGD is pressed up against zero — on this small 12-family example there is little
+evidence for it.
+
+::: {.callout-warning}
+`n_samples = 50` only keeps the example fast. These intervals are wide because
+the chain and the dataset are tiny. For a real analysis, run many more samples
+and check the `ess_bulk` and `rhat` columns in `summary.csv` before drawing
+conclusions.
+:::
+
+## Building a config interactively
+
+If you would rather not hand-write TOML, `--init` prompts for every field and
+writes the file:
+
+```bash
+julia --project=. run_whale.jl --init my_config.toml
+```
+
+It asks for the tree and ALE paths, the model type, each WGD node (two leaf
+names per line, blank line to finish), the initial rates, `n_samples` and the
+output directory.
+
+## Branch-specific rates
+
+To let each branch have its own duplication and loss rate, set `model =
+"branch"`:
+
+```toml
+species_tree = "example/example-1/tree.nw"
+ale_dir      = "example/example-1/ale"
+model        = "branch"
+wgd_nodes    = [["PPAT", "PPAT"], ["ATHA", "ATRI"]]
+lambda       = 0.1
+mu           = 0.2
+q            = [0.2, 0.1]
+n_samples    = 100
+output_dir   = "whale_out_branch"
+```
+
+The posterior now includes the relaxed-clock hyperparameters (`λ̄`, `μ̄`, `τ`)
+and one `λ[i]`/`μ[i]` per branch, on top of `η` and the `q[i]`. This model has
+many more parameters, so it needs more samples and longer warmup to mix well.
+
+## Is a WGD even needed? (DL vs DL+WGD)
+
+Whale has no separate "duplication–loss only" model class — the DLWGD model
+*is* the duplication–loss model, with WGD as an optional overlay. To fit a pure
+DL model, give it no WGD nodes and an empty `q`:
+
+```toml
+species_tree = "example/example-1/tree.nw"
+ale_dir      = "example/example-1/ale"
+model        = "constant"
+wgd_nodes    = []
+q            = []
+lambda       = 0.1
+mu           = 0.2
+n_samples    = 50
+output_dir   = "whale_out_dl"
+```
+
+A natural workflow is to run the same data **twice** — once with a hypothesised
+WGD and once without — and compare fit to decide whether the WGD is warranted
+(e.g. a Bayes factor on `q`, or a likelihood-ratio test as in Rabier et al.,
+2014). As the example above already hints, a retention rate `q` near zero is
+itself evidence that the WGD is not needed on that branch.
+
+## Where to go next
+
+This wrapper covers fitting and summarising. For reconciled-tree sampling,
+gene-pair reconciliation tables, Bayes factors and posterior predictive
+simulations, follow the "Bayesian inference for the DLWGD model" example in the
+[official Whale.jl documentation](https://arzwa.github.io/Whale.jl).

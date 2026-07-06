@@ -1,0 +1,18 @@
+# Minimal Quarto website config. Render locally with `quarto render`
+# (or `quarto preview`), and publish to GitHub Pages with
+# `quarto publish gh-pages`. See https://quarto.org/docs/publishing/github-pages.html
+project:
+  type: website
+  output-dir: _site
+
+website:
+  title: "Whale.jl notes"
+  navbar:
+    right:
+      - href: whale-tutorial.qmd
+        text: Whale tutorial
+
+format:
+  html:
+    theme: cosmo
+    toc: true
